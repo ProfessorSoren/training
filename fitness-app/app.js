@@ -14,7 +14,13 @@ const FESTE_SPALTEN = [
   { id: 'wasser', name: 'Wasser', einheit: 'Liter', an: false },
 ];
 
+const ZITAT = {
+  text: 'I hated every minute of training, but I said: Don’t quit. Suffer now and live the rest of your life as a champion.',
+  autor: 'Muhammad Ali',
+};
+
 const leer = () => ({
+  zitat: { ...ZITAT },   // Startseite; beides darf leer sein
   version: 1,
   categories: [],
   exercises: [],
@@ -22,23 +28,21 @@ const leer = () => ({
   workouts: [],
   draft: null,          // laufendes Training
   restSeconds: 90,
-  modus: 'aufbau',    // allgemeiner Trainingsmodus
+  wdhVon: 8,            // Wiederholungsbereich für den Gewichtshinweis, 0 = keiner
+  wdhBis: 12,
+  step: 2.5,            // kg je Tipp auf − oder +
   splitId: '',        // aktueller Split, leer = alle
   spalten: FESTE_SPALTEN.map((s) => ({ ...s })),
   koerper: [],          // { datum: 'JJJJ-MM-TT', werte: { spaltenId: Zahl } }
   ungesichert: 0,
 });
 
-const SCHRITTE = [0.5, 1, 1.25, 2, 2.5, 5, 10];
-const MODI = {
-  kraft: { name: 'Kraft', von: 4, bis: 6 },
-  aufbau: { name: 'Muskelaufbau', von: 8, bis: 12 },
-  ausdauer: { name: 'Kraftausdauer', von: 15, bis: 20 },
-};
-const modusText = (k) => `${MODI[k].name} (${MODI[k].von}–${MODI[k].bis} Wdh.)`;
+// Nur noch, um ältere Daten mit festen Trainingsmodi zu übernehmen.
+const ALTE_MODI = { kraft: [4, 6], aufbau: [8, 12], ausdauer: [15, 20] };
+const wdhZahl = (v) => Math.min(999, Math.max(0, Math.round(parseFloat(String(v ?? '').replace(',', '.')) || 0)));
+const kgSchritt = (v) => Math.min(100, Math.max(0, Math.round((parseFloat(String(v ?? '').replace(',', '.')) || 0) * 100) / 100));
 const neueId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
-// Ein Ziel je Übung, z. B. { w: 80, r: 6, bis: '2027-06-30', notiz: '' }.
 function pruefeZiel(z) {
   if (!z || typeof z !== 'object') return null;
   const zahl = (v) => { const n = parseFloat(String(v ?? '').replace(',', '.')); return Number.isFinite(n) && n > 0 ? n : 0; };
@@ -64,8 +68,15 @@ function pruefe(roh) {
 
   const d = leer();
   d.categories = roh.categories.map((c) => ({ id: id(c.id), name: text(c.name) }));
+  // Ältere Daten kennen noch keinen eigenen Bereich, sondern Modi und feste Schritte.
+  const alt = roh.wdhVon === undefined;
+  const [allgVon, allgBis] = alt ? ALTE_MODI[roh.modus] || ALTE_MODI.aufbau : [wdhZahl(roh.wdhVon), wdhZahl(roh.wdhBis)];
+  Object.assign(d, { wdhVon: allgVon, wdhBis: allgBis, step: alt ? 2.5 : kgSchritt(roh.step) });
   d.exercises = roh.exercises.map((e) => ({
-    id: id(e.id), name: text(e.name), categoryId: id(e.categoryId), note: String(e.note ?? '').slice(0, 300), step: SCHRITTE.includes(+e.step) ? +e.step : 2.5, bw: !!e.bw, modus: MODI[e.modus] ? e.modus : '',
+    id: id(e.id), name: text(e.name), categoryId: id(e.categoryId), note: String(e.note ?? '').slice(0, 300), bw: !!e.bw,
+    step: alt && +e.step === 2.5 ? 0 : kgSchritt(e.step),
+    von: alt ? ALTE_MODI[e.modus]?.[0] || 0 : wdhZahl(e.von),
+    bis: alt ? ALTE_MODI[e.modus]?.[1] || 0 : wdhZahl(e.bis),
     aus: !!e.aus, ziel: pruefeZiel(e.ziel),
     defaultSets: Math.min(20, Math.max(1, Math.round(zahl(e.defaultSets)) || 3)),
   }));
@@ -78,7 +89,6 @@ function pruefe(roh) {
     entries: liste(w.entries).map((en) => ({
       exerciseId: id(en.exerciseId),
       plan: Math.min(50, Math.round(zahl(en.plan))),
-      modus: MODI[en.modus] ? en.modus : '',
       sets: liste(en.sets).map((s) => ({ w: zahl(s.w), r: zahl(s.r) })),
     })),
   }));
@@ -87,15 +97,15 @@ function pruefe(roh) {
       dayId: id(roh.draft.dayId), dayName: text(roh.draft.dayName), date: text(roh.draft.date), zuletzt: text(roh.draft.zuletzt),
       items: liste(roh.draft.items).map((it) => ({
         exerciseId: id(it.exerciseId),
-        skip: !!it.skip, modus: MODI[it.modus] ? it.modus : '',
+        skip: !!it.skip,
         sets: liste(it.sets).map((s) => ({ w: eingabe(s.w), r: eingabe(s.r), done: !!s.done })),
       })),
     };
   }
   d.restSeconds = Math.min(600, Math.max(15, zahl(roh.restSeconds) || 90));
   d.ungesichert = Math.round(zahl(roh.ungesichert));
-  d.modus = MODI[roh.modus] ? roh.modus : 'aufbau';
   d.splitId = id(roh.splitId);
+  if (roh.zitat) d.zitat = { text: String(roh.zitat.text ?? '').slice(0, 250), autor: String(roh.zitat.autor ?? '').slice(0, 60) };
   const gelesen = liste(roh.spalten).map((s) => ({ id: id(s.id), name: text(s.name).slice(0, 30), einheit: text(s.einheit).slice(0, 10), an: !!s.an }));
   d.spalten = [
     ...d.spalten.map((fest) => ({ ...fest, an: gelesen.find((s) => s.id === fest.id)?.an ?? fest.an })),
@@ -154,7 +164,7 @@ const sichtbare = () => daten.exercises.filter((e) => !e.aus);
 // Alle Trainings, in denen diese Übung vorkam, ältestes zuerst.
 function verlauf(uebungId) {
   return daten.workouts
-    .flatMap((w) => w.entries.filter((e) => e.exerciseId === uebungId).map((e) => ({ workout: w, sets: e.sets, plan: e.plan, modus: e.modus })))
+    .flatMap((w) => w.entries.filter((e) => e.exerciseId === uebungId).map((e) => ({ workout: w, sets: e.sets, plan: e.plan })))
     .sort((a, b) => a.workout.date.localeCompare(b.workout.date));
 }
 
@@ -162,18 +172,21 @@ const HANTEL = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strok
 // Bei Körpergewichtsübungen zählt das Gewicht nur als Zusatz.
 const einSatz = (s, bw) => (bw ? `${s.w ? `+${zeige(s.w)} kg × ` : ''}${s.r}${s.w ? '' : ' Wdh.'}` : `${zeige(s.w)} kg × ${s.r}`);
 const satzText = (sets, bw) => sets.map((s) => einSatz(s, bw)).join(' · ');
-const modusVon = (e) => e.modus || daten.modus;
+// Eigene Werte der Übung, sonst die allgemeinen.
+const wdhBereich = (e) => (e.von || e.bis ? { von: e.von || 0, bis: e.bis || 0 } : { von: daten.wdhVon, bis: daten.wdhBis });
+const schrittVon = (e) => e.step || daten.step || 2.5;
+const bereichText = ({ von, bis }) => (von && bis ? `${von}–${bis} Wdh.` : bis ? `bis ${bis} Wdh.` : von ? `ab ${von} Wdh.` : '');
 const letztesMal = (id) => verlauf(id).at(-1);
-// Passen die Wiederholungen vom letzten Mal nicht zum Modus, schlägt die App ein anderes Gewicht vor.
+// Beim letzten Mal die obere Zahl erreicht oder unter der unteren geblieben? Dann anderes Gewicht vorschlagen.
 function vorschlag(e, it) {
-  const bereich = MODI[it.modus || modusVon(e)];
+  const { von, bis } = wdhBereich(e);
   const letzte = letztesMal(e.id);
   if (e.bw || !letzte) return null;
   const gewicht = Math.max(...letzte.sets.map((s) => s.w));
   const wdh = Math.max(...letzte.sets.filter((s) => s.w === gewicht).map((s) => s.r));
-  const senken = wdh < bereich.von;
-  if (!gewicht || (!senken && wdh <= bereich.bis)) return null;
-  const neu = Math.round((gewicht + (senken ? -1 : 1) * (e.step || 2.5)) * 100) / 100;
+  const senken = !!von && wdh < von;
+  if (!gewicht || (!senken && !(bis && wdh >= bis))) return null;
+  const neu = Math.round((gewicht + (senken ? -1 : 1) * schrittVon(e)) * 100) / 100;
   if (neu <= 0 || !it.sets.some((s) => !s.done && alsZahl(s.w) === gewicht)) return null;
   return { alt: gewicht, neu, wdh, senken };
 }
@@ -188,7 +201,6 @@ const neuerPosten = (id) => {
   const letzte = letztesMal(id);
   return {
     exerciseId: id,
-    modus: modusVon(uebung(id)),
     sets: letzte
       // Offen gebliebene Sätze zählen mit und bekommen die letzten Werte.
       ? Array.from({ length: Math.max(letzte.plan || 0, letzte.sets.length) }, (_, j) => {
@@ -248,27 +260,93 @@ function kurzMelden(html) {
   bannerTakt = setTimeout(bannerZu, 3000);
 }
 
-async function legeUebungAn(categoryId = '') {
-  const name = await frageName('Neue Übung', '', doppelt(null));
-  if (!name) return null;
-  const e = { id: neueId(), name, categoryId, defaultSets: 3, note: '', step: 2.5, bw: false, modus: '', aus: false, ziel: null };
+// Alle Angaben zu einer Übung untereinander. Neu (Fenster) und vorhanden (Seite) sehen gleich aus.
+// attr(feld) hängt auf der Seite die Kennung an, damit Änderungen sofort gelten.
+function uebungFelder(v, { attr = () => '', mitTagen = true } = {}) {
+  const pille = (art, name, wert, an, text, feld, klasse = '') => `<label class="pille ${klasse}">
+    <input type="${art}" name="${name}" value="${wert}" ${an ? 'checked' : ''} ${attr(feld)}><span>${esc(text)}</span></label>`;
+  const splits = daten.splits.filter((s) => s.days.length);
+  const kat = kategorie(v.categoryId) ? v.categoryId : '';
+  return `<div class="uform">
+    <label class="feldname"><span>Name</span><input data-u="name" maxlength="100" autocomplete="off" value="${esc(v.name)}" ${v.name ? '' : 'autofocus placeholder="z. B. Bankdrücken"'} ${attr('name')}></label>
+    <p class="fehler" role="alert"></p>
+    <fieldset><legend>Kategorie</legend><div class="pillen">
+      ${[{ id: '', name: 'Ohne' }, ...daten.categories].map((c) => pille('radio', 'u-kat', c.id, c.id === kat, c.name, 'kat')).join('')}
+      ${pille('radio', 'u-kat', '+', false, '+ Neu', 'kat', 'neu')}
+    </div><input class="neue-kategorie" data-u="neukat" maxlength="100" autocomplete="off" placeholder="Name der neuen Kategorie" aria-label="Neue Kategorie" ${attr('neukat')}></fieldset>
+    <fieldset><legend>Art</legend><div class="pillen halb">
+      ${pille('radio', 'u-art', '', !v.bw, 'Mit Gewicht', 'art')}
+      ${pille('radio', 'u-art', 'bw', v.bw, 'Körpergewicht', 'art')}
+    </div></fieldset>
+    ${mitTagen && splits.length ? `<fieldset><legend>Trainingstage</legend>${splits.map((s) => `
+      ${splits.length > 1 ? `<h3>${esc(s.name)}</h3>` : ''}
+      <div class="pillen">${s.days.map((tag) => pille('checkbox', 'u-tag', tag.id, v.tage.includes(tag.id), tag.name, 'tag')).join('')}</div>`).join('')}
+    </fieldset>` : ''}
+    <h3 class="selten">Selten gebraucht</h3>
+    <label><span>Darauf achte ich (wird im Training angezeigt)</span>
+      <textarea data-u="note" maxlength="300" placeholder="z. B. Schulterblätter zusammen" ${attr('note')}>${esc(v.note || '')}</textarea></label>
+    <div class="feldpaar">
+      <label><span>Wiederholungen von</span><input data-u="von" inputmode="numeric" maxlength="3" autocomplete="off" value="${v.von || ''}" placeholder="${daten.wdhVon || '–'}" ${attr('von')}></label>
+      <label><span>bis</span><input data-u="bis" inputmode="numeric" maxlength="3" autocomplete="off" value="${v.bis || ''}" placeholder="${daten.wdhBis || '–'}" ${attr('bis')}></label>
+    </div>
+    <label><span>− und + ändern das Gewicht um (kg)</span><input data-u="step" inputmode="decimal" maxlength="6" autocomplete="off" value="${v.step ? zeige(v.step) : ''}" placeholder="${zeige(daten.step || 2.5)}" ${attr('step')}></label>
+    <p class="hinweis">Leer = wie in den Einstellungen.</p>
+  </div>`;
+}
+
+// Vorhandene Kategorie gleichen Namens nehmen, sonst anlegen.
+function kategorieFuer(name) {
+  let c = daten.categories.find((x) => vergleichsName(x.name) === vergleichsName(name));
+  if (!c) daten.categories.push((c = { id: neueId(), name }));
+  return c.id;
+}
+
+async function legeUebungAn(categoryId = '', mitTagen = false) {
+  const feld = (s) => $(`#dialog ${s}`);
+  const ja = await dialog({
+    titel: 'Neue Übung',
+    inhalt: uebungFelder({ name: '', categoryId, bw: false, tage: [], note: '', von: 0, bis: 0, step: 0 }, { mitTagen }),
+    ok: 'Speichern',
+    pruefen: () => {
+      const name = feld('[data-u=name]').value.trim();
+      const fehler = name ? doppelt(null)(name) : 'Gib der Übung einen Namen.';
+      if (fehler) feld('[data-u=name]').scrollIntoView({ block: 'center' });
+      return fehler;
+    },
+  });
+  if (!ja) return null;
+  let kat = feld('[name=u-kat]:checked').value;
+  if (kat === '+') {
+    const neu = feld('[data-u=neukat]').value.trim();
+    kat = neu ? kategorieFuer(neu) : '';
+  }
+  const e = {
+    id: neueId(), name: feld('[data-u=name]').value.trim(), categoryId: kat, defaultSets: 3,
+    note: feld('[data-u=note]').value.slice(0, 300), step: kgSchritt(feld('[data-u=step]').value),
+    von: wdhZahl(feld('[data-u=von]').value), bis: wdhZahl(feld('[data-u=bis]').value),
+    bw: feld('[name=u-art]:checked').value === 'bw', aus: false, ziel: null,
+  };
   daten.exercises.push(e);
+  $('#dialog').querySelectorAll('[name=u-tag]:checked').forEach((c) => findeTag(c.value)?.exerciseIds.push(e.id));
   speichere();
   return e;
 }
 
 // Übungen ankreuzen, neue direkt im selben Fenster anlegen.
-async function waehleUebungen(titel, vergeben) {
+async function waehleUebungen(titel, vergeben, ok = 'Hinzufügen') {
   const gewaehlt = new Set();
   for (;;) {
     const frei = sichtbare().filter((e) => !vergeben.includes(e.id)).sort(nachName);
     let neu = false;
+    const zeile = (e) => `<label class="wahl">
+        <input type="checkbox" value="${e.id}" ${gewaehlt.has(e.id) ? 'checked' : ''}> <b>${esc(e.name)}</b></label>`;
+    const gruppen = [...daten.categories.map((c) => [c.name, frei.filter((e) => e.categoryId === c.id)]),
+      ['Ohne Kategorie', frei.filter((e) => !kategorie(e.categoryId))]].filter(([, liste]) => liste.length);
     const antwort = dialog({
       titel,
-      inhalt: `<button type="button" class="breit" data-neu>+ Neue Übung</button>` + frei.map((e) => `<label class="wahl">
-        <input type="checkbox" value="${e.id}" ${gewaehlt.has(e.id) ? 'checked' : ''}> <b>${esc(e.name)}</b>
-        <span class="leise">${esc(kategorie(e.categoryId)?.name || '')}</span></label>`).join(''),
-      ok: 'Hinzufügen',
+      inhalt: `<button type="button" class="breit" data-neu>+ Neue Übung</button>`
+        + gruppen.map(([name, liste]) => `${daten.categories.length ? `<h3>${esc(name)}</h3>` : ''}${liste.map(zeile).join('')}`).join(''),
+      ok,
     });
     const angekreuzt = () => [...$('#dialog').querySelectorAll('input:checked')].map((i) => i.value);
     $('#dialog [data-neu]').onclick = () => {
@@ -305,7 +383,7 @@ const doppelt = (eigeneId) => (name) => {
 
 /* ---------- Ansichten ---------- */
 
-const ort = { tab: 'start', uebungId: null, tagId: null, filter: '', anzahl: 10, kDatum: '', kEingabe: {}, kSpalten: false, offen: '', satz: null, mehr: false, einstellung: false, kopie: null, teil: 'uebungen', auswahl: '' };
+const ort = { tab: 'start', uebungId: null, tagId: null, filter: '', anzahl: 10, kDatum: '', kEingabe: {}, kSpalten: false, offen: '', satz: null, mehr: false, kopie: null, teil: 'uebungen', auswahl: '' };
 
 function zeichne() {
   const ansichten = { start: ansichtStart, training: ansichtTraining, uebungen: ansichtUebungen, splits: ansichtSplits, koerper: ansichtKoerper, auswertung: ansichtAuswertung, einstellungen: ansichtEinstellungen };
@@ -335,8 +413,9 @@ function naechsterTag() {
   const zuletzt = [...daten.workouts].sort((a, b) => b.date.localeCompare(a.date));
   const hat = (s, id) => s.days.some((t) => t.id === id);
   const mitUebungen = daten.splits.filter((s) => s.days.some((t) => t.exerciseIds.length));
+  const geplant = zuletzt.find((w) => mitUebungen.some((s) => hat(s, w.dayId)));
   const split = mitUebungen.find((s) => s.id === daten.splitId)
-    || mitUebungen.find((s) => hat(s, zuletzt[0]?.dayId))
+    || mitUebungen.find((s) => hat(s, geplant?.dayId))
     || mitUebungen[0];
   if (!split) return null;
   const vorher = zuletzt.find((w) => hat(split, w.dayId));
@@ -351,7 +430,11 @@ function ansichtStart() {
   const [aktion, titel, unten] = daten.draft ? ['los', 'Training fortsetzen', `${esc(daten.draft.dayName)} läuft gerade`]
     : vorschlagTag ? ['start', `${esc(vorschlagTag.tag.name)} starten`, vorschlagTag.vorher ? `Zuletzt: ${esc(vorschlagTag.vorher.dayName)} am ${datum(vorschlagTag.vorher.date)}` : 'Dein erster Tag']
       : ['einrichten', 'Ersten Trainingstag anlegen', 'In zwei Schritten: Name, dann Übungen'];
-  return `<div class="start-seite"><blockquote class="zitat" lang="en">“I hated every minute of training, but I said: Don’t quit. Suffer now and live the rest of your life as a champion.”<cite>Muhammad Ali</cite></blockquote>
+  const spruch = daten.zitat.text.trim().replace(/^[“”„"]+|[“”"]+$/g, '');
+  const autor = daten.zitat.autor.trim();
+  const zitat = spruch || autor
+    ? `<blockquote class="zitat ${spruch.length > 130 ? 'lang' : ''}">${spruch ? `“${esc(spruch)}”` : ''}${autor ? `<cite>${esc(autor)}</cite>` : ''}</blockquote>` : '';
+  return `<div class="start-seite">${zitat}
     ${defekteKopien().length ? `<div class="karte warnung"><b>Deine gespeicherten Daten konnten nicht gelesen werden.</b>
       <p>Eine Kopie ist aufbewahrt. Speichere sie als Datei, bevor du weitermachst.</p>
       <button class="breit haupt" data-act="defekt-speichern">Kopie speichern</button>
@@ -365,7 +448,7 @@ function ansichtStart() {
       <span>${titel}</span>
       <small>${unten}</small>
     </button>
-    ${aktion === 'start' ? '<button class="breit" data-act="los">Anderen Tag wählen</button>' : ''}
+    ${daten.draft ? '' : `<div class="zeile">${aktion === 'start' ? '<button class="voll" data-act="los">Anderer Tag</button>' : ''}<button class="voll" data-act="frei">Freies Training</button></div>`}
     ${daten.ungesichert >= 5 ? `<div class="karte warnung"><b>Sichere deine Daten</b>
       <p class="leise">Neue Einträge sind noch nicht gesichert. Sie liegen nur auf diesem Gerät.</p>
       <button class="breit" data-act="export">Jetzt exportieren</button></div>` : ''}
@@ -380,7 +463,8 @@ function ansichtTagWahl() {
   const zurueck = '<button class="zurueck" data-act="tab" data-id="start">‹ Start</button>';
   if (!alleTage().length) {
     return `${zurueck}<h1>Training</h1>
-      <button class="breit haupt" data-act="einrichten">Ersten Trainingstag anlegen</button>`;
+      <button class="breit haupt" data-act="einrichten">Ersten Trainingstag anlegen</button>
+      <button class="breit" data-act="frei">Freies Training</button>`;
   }
   let splits = daten.splits.filter((s) => s.days.length);
   const aktuell = splits.find((s) => s.id === daten.splitId);
@@ -389,7 +473,7 @@ function ansichtTagWahl() {
     <h2>${esc(s.name)}</h2>
     ${s.days.map((t) => `<button class="eintrag pfeil" data-act="start" data-id="${t.id}">${esc(t.name)}
       <small>${t.exerciseIds.length} ${t.exerciseIds.length === 1 ? 'Übung' : 'Übungen'}</small></button>`).join('')}
-  `).join('');
+  `).join('') + '<h2>Ohne Plan</h2><button class="breit" data-act="frei">Freies Training</button>';
 }
 
 // Griff zum Verschieben: festhalten und ziehen.
@@ -413,8 +497,8 @@ function ansichtLaufend() {
     const e = uebung(it.exerciseId);
     const offen = it.exerciseId === ort.offen;
     const geschafft = it.sets.filter((s) => s.done).length;
-    const modus = it.modus || modusVon(e);
-    const stand = it.skip ? 'Heute ausgelassen' : `${geschafft} von ${it.sets.length} Sätzen${offen ? ` · ${MODI[modus].von}–${MODI[modus].bis} Wdh.` : ''}`;
+    const wdhText = bereichText(wdhBereich(e));
+    const stand = it.skip ? 'Heute ausgelassen' : `${geschafft} von ${it.sets.length} Sätzen${offen && wdhText ? ` · ${wdhText}` : ''}`;
     const kopf = `<div class="kopfreihe"><button class="uebung-kopf" data-act="aufklappen" data-id="${e.id}" aria-expanded="${offen}">
         <span class="marke ${!it.skip && istFertig(it) ? 'voll' : ''}">${!it.skip && istFertig(it) ? '✓' : i + 1}</span>
         <span class="name"><b>${esc(e.name)}</b><small>${stand}</small></span>
@@ -470,12 +554,14 @@ function ansichtLaufend() {
   }).join('');
   const aktiv = training.items.filter((it) => !it.skip).flatMap((it) => it.sets);
   const fertig = aktiv.filter((s) => s.done).length;
-  return `<button class="zurueck" data-act="tab" data-id="start">‹ Start</button>
-    <h1>${esc(training.dayName)}</h1>
-    <p class="leise">${fertig} von ${aktiv.length} Sätzen geschafft</p>
+  return `<div class="trainingskopf">
+      <button class="zurueck" data-act="tab" data-id="start" aria-label="Zurück zum Start">‹</button>
+      <h1>${esc(training.dayName)}</h1>
+      <span class="leise" aria-label="${fertig} von ${aktiv.length} Sätzen geschafft">${fertig}/${aktiv.length}</span>
+    </div>
     <div class="balken"><div style="width:${aktiv.length ? (100 * fertig) / aktiv.length : 0}%"></div></div>
     ${karten || '<p>Dieser Tag hat keine Übungen mehr.</p>'}
-    <button class="breit" data-act="training-uebung">+ Übung (nur heute)</button>
+    <button class="breit" data-act="training-uebung">+ Übung${training.dayId ? ' (nur heute)' : ''}</button>
     <button class="breit fertig" data-act="beenden">Training beenden und speichern</button>
     <button class="breit leiser" data-act="verwerfen">Training verwerfen</button>`;
 }
@@ -487,7 +573,7 @@ function ansichtUebungen() {
 
   const passt = (e) => (ort.filter === 'aus' ? e.aus
     : !e.aus && (!ort.filter || (ort.filter === 'ohne' ? !tageMit(e.id).length : e.categoryId === ort.filter)));
-  const chip = (id, name) => `<button class="${ort.filter === id ? 'aktiv' : ''}" data-act="filter" data-id="${id}">${esc(name)}</button>`;
+  const filterName = ort.filter === 'aus' ? 'Ausgeblendet' : ort.filter === 'ohne' ? 'In keinem Split' : kategorie(ort.filter)?.name || 'Alle';
   const liste = daten.exercises.filter(passt).sort(nachName).map((e) => {
     const tage = tageMit(e.id).map((t) => t.name);
     return `<button class="eintrag" data-act="uebung" data-id="${e.id}">${esc(e.name)}
@@ -496,53 +582,57 @@ function ansichtUebungen() {
 
   return `<h1>Übungen</h1>
     <button class="breit haupt" data-act="uebung-neu">+ Neue Übung</button>
-    <div class="chips">${chip('', 'Alle')}${daten.categories.map((c) => chip(c.id, c.name)).join('')}${chip('ohne', 'In keinem Split')}${versteckt ? chip('aus', 'Ausgeblendet') : ''}</div>
-    ${liste || '<p class="hinweis">Hier ist noch keine Übung.</p>'}
-    <button class="breit leiser" data-act="kategorien">Kategorien bearbeiten</button>`;
+    <div class="zeile filterzeile">
+      <button class="voll ${ort.filter ? 'aktiv' : ''}" data-act="filter" aria-haspopup="dialog">Filter: ${esc(filterName)} ▾</button>
+      <button data-act="kategorien">Kategorien ✎</button>
+    </div>
+    ${liste || '<p class="hinweis">Hier ist noch keine Übung.</p>'}`;
 }
 
 function ansichtEineUebung(e) {
-  const tage = alleTage();
+  const attr = (feld) => `data-uf="${feld}" data-id="${e.id}"`;
+  const werte = { ...e, tage: tageMit(e.id).map((t) => t.id) };
   return `<button class="zurueck" data-act="zurueck">‹ Zurück</button>
     <h1>${esc(e.name)}</h1>
-    <div class="karte">
-      <label><span>Darauf achte ich (wird im Training angezeigt)</span>
-        <textarea data-notiz="${e.id}" maxlength="300" placeholder="z. B. Schulterblätter zusammen">${esc(e.note || '')}</textarea></label>
-    </div>
+    <div class="karte">${uebungFelder(werte, { attr, mitTagen: !e.aus })}
+      <p class="hinweis">Änderungen werden sofort gespeichert.</p></div>
     ${e.ziel ? `<div class="karte">${zielZeile(e)}<button class="breit leiser" data-act="ziel-weg" data-id="${e.id}">Ziel entfernen</button></div>` : ''}
-    <button class="breit" data-act="einstellung" aria-expanded="${ort.einstellung}">Einstellungen zur Übung ${ort.einstellung ? '▴' : '▾'}</button>
-    ${ort.einstellung ? `<div class="karte">
-      <button class="breit" data-act="uebung-name" data-id="${e.id}">Umbenennen</button>
-      <label><span>Kategorie</span><select data-wahl="kategorie" data-id="${e.id}">
-        <option value="">Ohne Kategorie</option>
-        ${daten.categories.map((c) => `<option value="${c.id}" ${c.id === e.categoryId ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}
-      </select></label>
-      <label class="wahl"><input type="checkbox" data-wahl="bw" data-id="${e.id}" ${e.bw ? 'checked' : ''}> Körpergewichtsübung</label>
-      <p class="hinweis">Dann zählen die Wiederholungen, Gewicht ist nur Zusatz.</p>
-      <label><span>Modus für diese Übung (z. B. für Bauch)</span><select data-wahl="uebungsmodus" data-id="${e.id}">
-        <option value="">Wie allgemein eingestellt</option>
-        ${Object.keys(MODI).map((k) => `<option value="${k}" ${k === e.modus ? 'selected' : ''}>${modusText(k)}</option>`).join('')}
-      </select></label>
-      <label><span>Gewicht: Schritt bei − und +</span><select data-wahl="schritt" data-id="${e.id}">
-        ${SCHRITTE.map((s) => `<option value="${s}" ${s === (e.step || 2.5) ? 'selected' : ''}>${zeige(s)} kg</option>`).join('')}
-      </select></label>
-    </div>` : ''}
-
-    ${e.aus ? '' : `<h2>In diesen Trainingstagen</h2>
-    <div class="karte">${tage.length ? daten.splits.filter((s) => s.days.length).map((s) => `
-        <h3>${esc(s.name)}</h3>
-        <div class="chips">${s.days.map((t) => {
-          const drin = t.exerciseIds.includes(e.id);
-          return `<button class="${drin ? 'aktiv' : ''}" data-act="tag-wahl" data-id="${e.id}" data-tag="${t.id}" aria-pressed="${drin}">${drin ? '✓ ' : ''}${esc(t.name)}</button>`;
-        }).join('')}</div>`).join('')
-      : '<p class="hinweis">Noch keine Trainingstage angelegt.</p>'}</div>`}
-
     <button class="breit" data-act="zur-auswertung" data-id="${e.id}">Auswertung ansehen</button>
     ${e.aus
       ? `<button class="breit haupt" data-act="uebung-ein" data-id="${e.id}">Wieder einblenden</button>
          <button class="breit gefahr" data-act="uebung-weg" data-id="${e.id}">Endgültig löschen</button>`
       : `${verlauf(e.id).length ? `<button class="breit" data-act="uebung-aus" data-id="${e.id}">Ausblenden (Verlauf bleibt)</button>` : ''}
          <button class="breit gefahr" data-act="uebung-weg" data-id="${e.id}">Übung löschen</button>`}`;
+}
+
+// Eine Änderung auf der Übungsseite. Nicht neu zeichnen, sonst ginge der nächste Tipp verloren.
+function uebungGeaendert(el) {
+  const e = uebung(el.dataset.id);
+  const feld = el.dataset.uf;
+  if (feld === 'name') {
+    const name = el.value.trim();
+    const fehler = name ? doppelt(e.id)(name) : '';
+    if (name && !fehler) e.name = name;
+    el.value = e.name;
+    $('#ansicht h1').textContent = e.name;
+    $('#ansicht .uform .fehler').textContent = fehler;
+  }
+  if (feld === 'kat' && el.value !== '+') e.categoryId = el.value;
+  if (feld === 'neukat' && el.value.trim()) {
+    e.categoryId = kategorieFuer(el.value.trim());
+    speichere();
+    return zeichne();
+  }
+  if (feld === 'art') e.bw = el.value === 'bw';
+  if (feld === 'von' || feld === 'bis') { e[feld] = wdhZahl(el.value); el.value = e[feld] || ''; }
+  if (feld === 'step') { e.step = kgSchritt(el.value); el.value = e.step ? zeige(e.step) : ''; }
+  if (feld === 'note') e.note = el.value.slice(0, 300);
+  if (feld === 'tag') {
+    const tag = findeTag(el.value);
+    tag.exerciseIds = tag.exerciseIds.filter((id) => id !== e.id);
+    if (el.checked) tag.exerciseIds.push(e.id);
+  }
+  speichere();
 }
 
 // zeit: Abstände nach Datum, damit Lücken sichtbar bleiben.
@@ -657,7 +747,7 @@ function auswertungUebung() {
     </div>
     <h2>Deine Sätze</h2>
     ${[...eintraege].reverse().slice(0, ort.anzahl).map((v) => `<div class="karte zeile">
-      <div class="voll"><b>${datum(v.workout.date)}</b> <span class="leise">${esc(v.workout.dayName)}${v.modus ? ' · ' + MODI[v.modus].name : ''}</span><br>${satzText(v.sets, e.bw)}</div>
+      <div class="voll"><b>${datum(v.workout.date)}</b> <span class="leise">${esc(v.workout.dayName)}</span><br>${satzText(v.sets, e.bw)}</div>
       <button class="klein" data-act="bearbeiten" data-id="${v.workout.id}" aria-label="Training bearbeiten">✎</button>
       <button class="klein" data-act="eintrag-weg" data-id="${v.workout.id}" data-uebung="${e.id}" aria-label="Eintrag löschen">✕</button>
     </div>`).join('')}${mehrKnopf(eintraege.length)}`;
@@ -683,13 +773,22 @@ function ansichtEinstellungen() {
         <option value="">Alle anzeigen</option>
         ${daten.splits.map((s) => `<option value="${s.id}" ${s.id === daten.splitId ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}
       </select></label>
-      <label><span>Trainingsmodus (für alle Übungen ohne eigenen)</span><select data-wahl="modus">
-        ${Object.keys(MODI).map((k) => `<option value="${k}" ${k === daten.modus ? 'selected' : ''}>${modusText(k)}</option>`).join('')}
-      </select></label>
+      <div class="feldpaar">
+        <label><span>Wiederholungen von</span><input data-allg="wdhVon" inputmode="numeric" maxlength="3" autocomplete="off" value="${daten.wdhVon || ''}"></label>
+        <label><span>bis</span><input data-allg="wdhBis" inputmode="numeric" maxlength="3" autocomplete="off" value="${daten.wdhBis || ''}"></label>
+      </div>
+      <p class="hinweis">Hast du die obere Zahl erreicht, schlägt die App mehr Gewicht vor. Leer = kein Hinweis.</p>
+      <label><span>− und + ändern das Gewicht um (kg)</span><input data-allg="step" inputmode="decimal" maxlength="6" autocomplete="off" value="${daten.step ? zeige(daten.step) : ''}" placeholder="2,5"></label>
       <label><span>Pause zwischen den Sätzen</span><select data-wahl="pause">
         ${[...new Set([30, 45, 60, 75, 90, 120, 150, 180, 240, 300, daten.restSeconds])].sort((a, b) => a - b)
           .map((s) => `<option value="${s}" ${s === daten.restSeconds ? 'selected' : ''}>${uhr(s)} Minuten</option>`).join('')}
       </select></label>
+    </div>
+    <div class="karte">
+      <h3>Zitat auf der Startseite</h3>
+      <label><span>Zitat (leer = keins)</span><textarea data-zitat="text" maxlength="250">${esc(daten.zitat.text)}</textarea></label>
+      <label><span>Autor (darf leer bleiben)</span><input data-zitat="autor" maxlength="60" autocomplete="off" value="${esc(daten.zitat.autor)}"></label>
+      ${daten.zitat.text === ZITAT.text && daten.zitat.autor === ZITAT.autor ? '' : '<button class="breit leiser" data-act="zitat-zurueck">Ali-Zitat zurückholen</button>'}
     </div>
     <div class="karte">
       <p>Deine Daten liegen nur auf diesem Gerät. Sichere sie ab und zu als Datei.</p>
@@ -954,7 +1053,7 @@ const aktionen = {
     tag.exerciseIds.push(...await waehleUebungen('Schritt 2 von 2: Übungen wählen', tag.exerciseIds));
   },
   async 'training-uebung'() {
-    const ids = await waehleUebungen('Übung hinzufügen (nur heute)', daten.draft.items.map((it) => it.exerciseId));
+    const ids = await waehleUebungen('Übung hinzufügen', daten.draft.items.map((it) => it.exerciseId));
     if (!ids.length) return;
     daten.draft.items.push(...ids.map(neuerPosten));
     Object.assign(ort, { offen: ids[0], satz: null, mehr: false });
@@ -971,6 +1070,14 @@ const aktionen = {
   },
 
   // Training
+  async frei() {
+    if (daten.draft) return;
+    const ids = await waehleUebungen('Freies Training: Übungen wählen', [], 'Training starten');
+    if (!ids.length) return;
+    daten.draft = { dayId: '', dayName: 'Freies Training', date: new Date().toISOString(), items: ids.map(neuerPosten) };
+    Object.assign(ort, { tab: 'training', offen: '', satz: null, mehr: false });
+    window.scrollTo(0, 0);
+  },
   start(el) {
     const tag = findeTag(el.dataset.id);
     if (!tag.exerciseIds.length) return melde('Noch leer', 'Lege unter „Splits“ zuerst Übungen in diesen Tag.');
@@ -996,7 +1103,7 @@ const aktionen = {
   schritt(el) {
     const { i, j, f, r } = el.dataset;
     const it = daten.draft.items[i];
-    const weite = f === 'w' ? uebung(it.exerciseId).step || 2.5 : 1;
+    const weite = f === 'w' ? schrittVon(uebung(it.exerciseId)) : 1;
     const neu = Math.max(0, Math.round((alsZahl(it.sets[j][f]) + weite * r) * 100) / 100);
     setzeWert(it, +j, f, zeige(neu));
   },
@@ -1008,7 +1115,7 @@ const aktionen = {
     it.sets.forEach((s) => {
       if (s.done || alsZahl(s.w) !== v.alt) return;
       s.w = zeige(v.neu);
-      s.r = String(MODI[it.modus || modusVon(e)].von);
+      s.r = String(wdhBereich(e).von || s.r);
     });
   },
   async haken(el) {
@@ -1062,7 +1169,6 @@ const aktionen = {
       .map((it) => ({
         exerciseId: it.exerciseId,
         plan: it.sets.length,
-        modus: it.modus,
         sets: it.sets.filter((s) => s.done && alsZahl(s.r) >= 1).map((s) => ({ w: alsZahl(s.w), r: Math.round(alsZahl(s.r)) })),
       }))
       .filter((e) => e.sets.length);
@@ -1085,20 +1191,28 @@ const aktionen = {
     timerStop();
   },
 
+  'zitat-zurueck'() { daten.zitat = { ...ZITAT }; },
+
   // Übungen
-  filter(el) { ort.filter = el.dataset.id; },
-  uebung(el) { ort.uebungId = el.dataset.id; ort.einstellung = false; window.scrollTo(0, 0); },
-  einstellung() { ort.einstellung = !ort.einstellung; },
-  async 'uebung-neu'() {
-    const e = await legeUebungAn(kategorie(ort.filter) ? ort.filter : '');
-    if (!e) return;
-    ort.uebungId = e.id;
-    window.scrollTo(0, 0);
+  async filter() {
+    const versteckt = daten.exercises.some((e) => e.aus);
+    const punkte = [['', 'Alle'], ...daten.categories.map((c) => [c.id, c.name]), ['ohne', 'In keinem Split'], ...(versteckt ? [['aus', 'Ausgeblendet']] : [])];
+    const antwort = dialog({
+      titel: 'Filter',
+      inhalt: punkte.map(([id, name]) => `<button type="button" class="breit auswahl ${ort.filter === id ? 'aktiv' : ''}" data-f="${id}">${esc(name)}</button>`).join(''),
+      ok: 'Schließen',
+      abbrechen: '',
+    });
+    $('#dialog').querySelectorAll('[data-f]').forEach((b) => { b.onclick = () => { ort.filter = b.dataset.f; $('#dialog').close(''); }; });
+    await antwort;
   },
-  async 'uebung-name'(el) {
-    const e = uebung(el.dataset.id);
-    const name = await frageName('Übung umbenennen', e.name, doppelt(e.id));
-    if (name) e.name = name;
+  uebung(el) { ort.uebungId = el.dataset.id; window.scrollTo(0, 0); },
+  async 'uebung-neu'() {
+    const e = await legeUebungAn(kategorie(ort.filter) ? ort.filter : '', true);
+    if (!e) return;
+    // Zurück in der Liste; ein Filter, der die neue Übung versteckt, wird aufgehoben.
+    if (ort.filter && ort.filter !== e.categoryId) ort.filter = '';
+    kurzMelden(`<b>Gespeichert</b><br>${esc(e.name)}`);
   },
   async 'uebung-aus'(el) {
     const e = uebung(el.dataset.id);
@@ -1131,7 +1245,7 @@ const aktionen = {
     ort.kopie = {
       id: w.id, dayName: w.dayName, date: w.date,
       entries: w.entries.map((en) => ({
-        exerciseId: en.exerciseId, modus: en.modus, plan: en.plan || en.sets.length,
+        exerciseId: en.exerciseId, plan: en.plan || en.sets.length,
         sets: en.sets.map((s) => ({ w: zeige(s.w), r: String(s.r) })),
       })),
     };
@@ -1166,12 +1280,6 @@ const aktionen = {
   async 'training-weg'(el) {
     if (!(await frage('Training löschen?', 'Die Werte dieses Trainings verschwinden auch aus dem Verlauf der Übungen.', 'Löschen', true))) return;
     daten.workouts = daten.workouts.filter((w) => w.id !== el.dataset.id);
-  },
-  'tag-wahl'(el) {
-    const ids = findeTag(el.dataset.tag).exerciseIds;
-    const i = ids.indexOf(el.dataset.id);
-    if (i < 0) ids.push(el.dataset.id);
-    else ids.splice(i, 1);
   },
 
   // Kategorien
@@ -1439,10 +1547,15 @@ document.addEventListener('input', (ereignis) => {
     ort.kEingabe[el.dataset.koerper] = el.value.replace(/[^0-9.,]/g, '').slice(0, 7);
     return;
   }
-  if (el.dataset.notiz) {
-    uebung(el.dataset.notiz).note = el.value.slice(0, 300);
+  if (el.dataset.allg) {
+    daten[el.dataset.allg] = el.dataset.allg === 'step' ? kgSchritt(el.value) : wdhZahl(el.value);
     return speichere();
   }
+  if (el.dataset.zitat) {
+    daten.zitat[el.dataset.zitat] = el.value;
+    return speichere();
+  }
+  if (el.dataset.uf === 'note') return uebungGeaendert(el);
   if (!el.dataset.feld || !daten.draft) return;
   daten.draft.zuletzt = new Date().toISOString();
   const it = daten.draft.items[el.dataset.i];
@@ -1458,16 +1571,12 @@ document.addEventListener('focusin', (ereignis) => {
 document.addEventListener('change', (ereignis) => {
   const el = ereignis.target;
   if (el.id === 'datei' && el.files[0]) return importiere(el.files[0]);
+  if (el.dataset.uf) return uebungGeaendert(el);
   const art = el.dataset.wahl;
   if (!art) return;
-  if (art === 'kategorie') uebung(el.dataset.id).categoryId = el.value;
-  if (art === 'bw') uebung(el.dataset.id).bw = el.checked;
-  if (art === 'modus') daten.modus = el.value;
   if (art === 'split') daten.splitId = el.value;
   if (art === 'kdatum') { ort.kDatum = el.value > heuteTag() ? '' : el.value; ort.kEingabe = {}; zeichne(); }
   if (art === 'spalte') { daten.spalten.find((s) => s.id === el.dataset.id).an = el.checked; zeichne(); }
-  if (art === 'uebungsmodus') uebung(el.dataset.id).modus = el.value;
-  if (art === 'schritt') uebung(el.dataset.id).step = +el.value;
   if (art === 'pause') daten.restSeconds = +el.value;
   if (art === 'auswertung') { ort.auswahl = el.value; ort.anzahl = 10; zeichne(); }
   speichere();

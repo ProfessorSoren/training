@@ -1,5 +1,5 @@
 // Sorgt dafür, dass die App ohne Internet startet.
-const CACHE = 'training-v24';
+const CACHE = 'training-v31';
 const DATEIEN = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png', 'motiv.jpg'];
 
 self.addEventListener('install', (ereignis) => {
